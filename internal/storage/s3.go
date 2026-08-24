@@ -2,43 +2,48 @@ package storage
 
 import (
 	"context"
-	"io"
 	"log"
+	"os"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
-type S3Storage struct {
-	client *s3.Client
-	bucket string
+type BucketBasics struct {
+	S3Client   *s3.Client
+	BucketName string
 }
 
-func (s *S3Storage) Upload(
+func (s *BucketBasics) Upload(
 	ctx context.Context,
 	key string,
-	file io.Reader,
-	size int64,
-	contentType string,
+	filename string,
 ) error {
-	input := &s3.PutObjectInput{
-		Bucket:        aws.String(s.bucket),
-		Key:           aws.String(key),
-		Body:          file,
-		ContentLength: aws.Int64(size),
-		ContentType:   aws.String(contentType),
-	}
-
-	_, err := s.client.PutObject(ctx, input)
+	file, err := os.Open(filename)
 	if err != nil {
-		log.Printf("Bucket %s does not exist.\n", s.bucket)
-		return err
+		log.Printf("Couldn't open file %v to upload. Here's why: %v\n", filename, err)
+	} else {
+		defer file.Close()
+		_, err = s.S3Client.PutObject(ctx, &s3.PutObjectInput{
+			Bucket: aws.String(s.BucketName),
+			Key:    aws.String(key),
+			Body:   file,
+		})
+		if err != nil {
+			log.Printf("Couldn't upload file %v to S3. Here's why: %v\n", filename, err)
+		} else {
+			err = s3.NewObjectExistsWaiter(s.S3Client).Wait(
+				ctx, &s3.HeadObjectInput{Bucket: aws.String(s.BucketName), Key: aws.String(key)}, time.Minute)
+			if err != nil {
+				log.Printf("Failed attempt to wait for object %s to exist.\n", key)
+			}
+		}
 	}
-
-	return nil
+	return err
 }
 
-func (s *S3Storage) Delete(
+func (s *BucketBasics) Delete(
 	ctx context.Context,
 	key string,
 ) error {
@@ -46,7 +51,7 @@ func (s *S3Storage) Delete(
 	return nil
 }
 
-func (s *S3Storage) GetPresignedURL(
+func (s *BucketBasics) GetPresignedURL(
 	ctx context.Context,
 	key string,
 ) (string, error) {

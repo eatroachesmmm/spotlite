@@ -2,16 +2,13 @@ package storage
 
 import (
 	"context"
-	"io"
 )
 
 type Storage interface {
 	Upload(
 		ctx context.Context,
 		key string,
-		file io.Reader,
-		size int64,
-		contentType string,
+		filename string,
 	) error
 
 	Delete(
